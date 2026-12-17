@@ -43,3 +43,25 @@ def test_missing_prompt():
         json={}
     )
     assert response.status_code == 422
+
+def test_websocket_stream():
+    with client.websocket_connect("/ws/generate") as ws:
+        ws.send_text("Explain machine learning")
+
+        chunks = []
+
+        while True:
+            event = ws.receive_json()
+
+            if event["type"] == "token":
+                chunks.append(event["text"])
+
+            elif event["type"] == "done":
+                assert event["status"] == "mock"
+                break
+
+        full_response = "".join(chunks).strip()
+
+        assert full_response == (
+            "Mock response: LLM integration pending."
+        )

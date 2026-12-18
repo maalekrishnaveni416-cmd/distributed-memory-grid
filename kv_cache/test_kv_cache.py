@@ -1,0 +1,54 @@
+import asyncio
+import pytest
+from kv_cache import KVCache
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+def test_store_and_get():
+    async def scenario():
+        cache = KVCache()
+        await cache.append("r1", [0.1], [0.2])
+        await cache.append("r1", [0.3], [0.4])
+        assert await cache.get("r1") == ([[0.1], [0.3]], [[0.2], [0.4]])
+    run(scenario())
+
+
+def test_missing_request_returns_none():
+    async def scenario():
+        cache = KVCache()
+        assert await cache.get("nope") is None
+    run(scenario())
+
+
+def test_delete_frees_memory():
+    async def scenario():
+        cache = KVCache()
+        await cache.append("r1", [1], [2])
+        assert await cache.delete("r1") is True
+        assert await cache.delete("r1") is False
+        assert cache.stats()["used_tokens"] == 0
+    run(scenario())
+
+
+def test_lru_eviction():
+    async def scenario():
+        cache = KVCache(max_tokens=2)
+        await cache.append("old", [1], [1])
+        await cache.append("new", [2], [2])
+        await cache.get("old")                 # "old" is now recently used
+        await cache.append("third", [3], [3])  # so "new" is evicted
+        assert await cache.get("new") is None
+        assert await cache.get("old") is not None
+    run(scenario())
+
+
+def test_request_too_large():
+    async def scenario():
+        cache = KVCache(max_tokens=1)
+        await cache.append("r1", [1], [1])
+        with pytest.raises(MemoryError):
+            await cache.append("r1", [2], [2])
+    run(scenario())

@@ -1,16 +1,24 @@
 """KV cache manager (Member 5 module)."""
 import asyncio
+from collections import OrderedDict
 
 
 class KVCache:
-    def __init__(self):
-        self._store = {}   # request_id -> {"keys": [], "values": []}
+    def __init__(self, max_tokens=1000):
+        self.max_tokens = max_tokens
+        self._store = OrderedDict()   # oldest request comes first
         self._lock = asyncio.Lock()
 
     async def append(self, request_id, key, value):
-        """Save one token's key and value for a request."""
+        """Save one token, evicting old requests if the cache is full."""
         async with self._lock:
-            entry = self._store.setdefault(request_id, {"keys": [], "values": []})
+            entry = self._store.get(request_id, {"keys": [], "values": []})
+            if len(entry["keys"]) >= self.max_tokens:
+                raise MemoryError("request is larger than the whole cache")
+            self._store[request_id] = entry
+            self._store.move_to_end(request_id)
+            while self.stats()["used_tokens"] >= self.max_tokens:
+                self._store.popitem(last=False)
             entry["keys"].append(key)
             entry["values"].append(value)
 
@@ -20,6 +28,7 @@ class KVCache:
             entry = self._store.get(request_id)
             if entry is None:
                 return None
+            self._store.move_to_end(request_id)
             return list(entry["keys"]), list(entry["values"])
 
     async def delete(self, request_id):

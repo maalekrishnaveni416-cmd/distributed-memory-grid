@@ -22,6 +22,7 @@ class SafeTensorLoader:
     def __init__(self, source: str | Path, *, revision: str | None = None,
                  token: str | bool | None = None, local_files_only: bool = False):
         path = Path(source).expanduser()
+        hub_snapshot = False
         if not path.exists():
             if isinstance(source, Path) or path.is_absolute() or str(source).startswith(('.', '~')):
                 raise FileNotFoundError(f'Checkpoint not found: {source}')
@@ -31,10 +32,11 @@ class SafeTensorLoader:
                 local_files_only=local_files_only,
                 allow_patterns=['*.safetensors', '*.safetensors.index.json'],
             ))
-        self._weight_map = self._discover(path)
+            hub_snapshot = True
+        self._weight_map = self._discover(path, hub_snapshot=hub_snapshot)
 
     @staticmethod
-    def _discover(path: Path) -> dict[str, Path]:
+    def _discover(path: Path, *, hub_snapshot: bool = False) -> dict[str, Path]:
         if path.is_file():
             if path.suffix != '.safetensors':
                 raise CheckpointError(f'Expected a .safetensors file: {path}')
@@ -58,7 +60,7 @@ class SafeTensorLoader:
                             or part.suffix != '.safetensors'):
                         raise ValueError(f'invalid shard path: {filename}')
                     shard = (path / filename).resolve()
-                    if not shard.is_relative_to(path.resolve()) or not shard.is_file():
+                    if (not hub_snapshot and not shard.is_relative_to(path.resolve())) or not shard.is_file():
                         raise ValueError(f'missing or unsafe shard: {filename}')
                     result[name] = shard
                 return result

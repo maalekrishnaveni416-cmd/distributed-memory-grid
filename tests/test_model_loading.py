@@ -56,3 +56,27 @@ def test_hub_download_options(monkeypatch, tmp_path):
     assert captured['revision'] == 'abc' and captured['token'] == 'secret'
     assert captured['local_files_only'] is True
     assert '*.safetensors' in captured['allow_patterns']
+
+
+def test_hub_snapshot_allows_cached_shard_symlink(monkeypatch, tmp_path):
+    import huggingface_hub
+    snapshot = tmp_path / 'snapshot'
+    snapshot.mkdir()
+    shard = snapshot / 'one.safetensors'
+    cached_blob = tmp_path / 'cached.safetensors'
+    save_file({'a': torch.tensor([7])}, cached_blob)
+    (snapshot / 'model.safetensors.index.json').write_text(
+        json.dumps({'weight_map': {'a': 'one.safetensors'}})
+    )
+    original_resolve = Path.resolve
+
+    def resolve(path, *args, **kwargs):
+        if path == shard:
+            return cached_blob
+        return original_resolve(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'resolve', resolve)
+    monkeypatch.setattr(huggingface_hub, 'snapshot_download', lambda **kwargs: str(snapshot))
+    with pytest.raises(CheckpointError, match='unsafe shard'):
+        SafeTensorLoader(snapshot)
+    assert SafeTensorLoader('example/model').get_tensor('a').item() == 7

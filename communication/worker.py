@@ -1,4 +1,5 @@
 
+
 def process_task(task):
     print("Worker received:", task)
 
@@ -7,11 +8,14 @@ def process_task(task):
     return result
 
 
-# Master sends a task
-task = "Python Assignment"
+def worker_process(task_queue, result_queue):
 
-# Worker processes the task
-answer = process_task(task)
+    while True:
+        task = task_queue.get()
 
-# Master receives the result
-print("Master received:", answer)
+        if task is None:
+            break
+
+        result = process_task(task)
+
+        result_queue.put(result)

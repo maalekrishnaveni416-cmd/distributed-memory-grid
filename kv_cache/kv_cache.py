@@ -50,15 +50,7 @@ class KVCache:
         """Report how many requests and tokens are cached."""
         tokens = sum(len(e["keys"]) for e in self._store.values())
         return {"requests": len(self._store), "used_tokens": tokens}
-
-    def test_get_tensors_shape():
-        import numpy as np
-
-    async def scenario():
-        cache = KVCache()
-        for _ in range(3):
-            await cache.append("r1", np.ones(4), np.zeros(4))
-        keys, values = await cache.get_tensors("r1")
-        assert keys.shape == (3, 4)
-        assert values.shape == (3, 4)
-    run(scenario())
+    def stats(self):
+        """Report how many requests and tokens are cached."""
+        tokens = sum(len(e["keys"]) for e in self._store.values())
+        return {"requests": len(self._store), "used_tokens": tokens}

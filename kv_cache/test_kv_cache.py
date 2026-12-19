@@ -52,3 +52,15 @@ def test_request_too_large():
         with pytest.raises(MemoryError):
             await cache.append("r1", [2], [2])
     run(scenario())
+
+def test_get_tensors_shape():
+    import numpy as np
+
+    async def scenario():
+        cache = KVCache()
+        for _ in range(3):
+            await cache.append("r1", np.ones((12, 64)), np.zeros((12, 64)))
+        keys, values = await cache.get_tensors("r1")
+        assert keys.shape == (3, 12, 64)
+        assert values.shape == (3, 12, 64)
+    run(scenario())

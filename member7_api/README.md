@@ -61,22 +61,57 @@ Run:
 
     .\.venv\Scripts\python.exe -m pytest member7_api/tests -v
 
-## Current Test Results
+## Test coverage
 
-Total: 6 tests passed, 0 failed.
+The eight API tests cover the home and health endpoints, mock HTTP generation,
+empty, missing and whitespace-only HTTP prompts, mock WebSocket streaming,
+and the WebSocket error and close code for blank prompts.
 
-- Home endpoint: PASSED
-- Health endpoint: PASSED
-- Generate endpoint: PASSED
-- Empty prompt validation: PASSED
-- Missing prompt validation: PASSED
-- WebSocket streaming: PASSED
+## Optional worker and cache checks
+
+Run these checks separately from the API tests. The worker check sends one
+task to a local process, reads its acknowledgement and checks that the worker
+stops. The cache check starts two requests with different synthetic values
+and verifies that deleting one leaves the other intact. Neither check runs
+model inference or connects FastAPI to the worker.
+
+When the repository contains both `communication/worker.py` and
+`kv_cache/kv_cache.py`, run this from the repository root in PowerShell.
+
+    .\.venv\Scripts\python.exe -m member7_api.team_checks
+
+If those files are still on separate branches, the following optional commands
+use temporary Git worktrees for the two reviewed commits. The feature branch
+stays checked out. Run this from the repository root after fetching the two
+branches. If a checkout fails, check the commit with the teammate.
+
+```powershell
+git fetch origin
+$workerDir = Join-Path $env:TEMP ("grid-worker-" + [guid]::NewGuid())
+$cacheDir = Join-Path $env:TEMP ("grid-cache-" + [guid]::NewGuid())
+$previousPath = $env:PYTHONPATH
+try {
+    git worktree add --detach $workerDir 08f3aeb760a11290092b029ea36948d17a9cf36f
+    if ($LASTEXITCODE -ne 0) { throw "Worker checkout failed" }
+    git worktree add --detach $cacheDir 5ee68befc54e760a0fd9f5aae644ac923ffc38d7
+    if ($LASTEXITCODE -ne 0) { throw "Cache checkout failed" }
+    $env:PYTHONPATH = "$workerDir;$cacheDir"
+    .\.venv\Scripts\python.exe -B -m member7_api.team_checks
+    if ($LASTEXITCODE -ne 0) { throw "Team checks failed" }
+} finally {
+    $env:PYTHONPATH = $previousPath
+    if (Test-Path "$cacheDir\.git") { git worktree remove $cacheDir }
+    if (Test-Path "$workerDir\.git") { git worktree remove $workerDir }
+}
+```
 
 ## HTTP Generate API
 
 Endpoint:
 
 POST /generate
+
+Empty or whitespace-only prompts return HTTP 422. Valid prompts keep their original spacing.
 
 Example request:
 
@@ -117,8 +152,8 @@ Completion event:
       "status": "mock"
     }
 
-If the prompt is empty, the API sends an
-error event and closes the connection.
+If the prompt is empty or contains only whitespace, the API sends an
+error event and closes the connection with code 1008.
 
 Currently, the streaming implementation
 splits a mock response into words.
@@ -135,9 +170,9 @@ integrated when the inference engine is ready.
 - Pydantic input validation
 - Mock response generation
 - Mock WebSocket streaming
-- Six automated API tests
+- Eight automated API tests
+- Two separate checks for worker and cache behavior
 - Initial API documentation
-- GitHub branch and Pull Request
 
 ### Pending
 

@@ -1,6 +1,6 @@
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 # Initialize FastAPI application
@@ -17,6 +17,13 @@ class PromptRequest(BaseModel):
         min_length=1,
         description="User input prompt for LLM inference"
     )
+
+    @field_validator("prompt")
+    @classmethod
+    def reject_blank_prompt(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Prompt cannot be empty")
+        return value
 
 
 # Home endpoint

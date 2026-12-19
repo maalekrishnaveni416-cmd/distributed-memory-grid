@@ -61,4 +61,4 @@ class KVCache:
         keys, values = await cache.get_tensors("r1")
         assert keys.shape == (3, 4)
         assert values.shape == (3, 4)
-    asyncio.run(scenario())
+    run(scenario())

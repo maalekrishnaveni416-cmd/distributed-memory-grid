@@ -2,6 +2,7 @@
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field, field_validator
 
+from member7_api.inference_gateway import router as inference_router
 from member7_api.worker_bridge import (
     WorkerBusy,
     WorkerFailure,
@@ -17,6 +18,11 @@ app = FastAPI(
     description="API Gateway for Distributed LLM Inference",
     version="0.2.0"
 )
+
+
+# Optional coordinator interface. Disabled until a backend is supplied.
+app.state.inference_backend = None
+app.include_router(inference_router)
 
 
 # Request model

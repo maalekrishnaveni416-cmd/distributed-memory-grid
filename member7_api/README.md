@@ -223,3 +223,55 @@ expose an importable request-submission function.
 
 The shared master interface still needs request IDs, a result/error contract,
 and a generation/streaming interface agreed with Members 1 and 2.
+
+## Proposed coordinator contract (for team review)
+
+The existing demo endpoints remain unchanged. New inference endpoints are
+disabled until a coordinator implementation is configured. They do not use the
+local worker acknowledgment as generated text.
+
+| Method | Path | Behaviour |
+|---|---|---|
+| GET | /inference/status | Reports whether a backend is configured (not model readiness) |
+| POST | /inference/generate | Collects new text chunks from the configured backend |
+| WebSocket | /ws/inference/generate | Streams new text chunks with a request ID |
+
+Both generation routes accept a JSON object, for example
+`{"prompt":"Explain AI","max_tokens":128}`. The WebSocket receives one JSON
+text message. The API validates length (1-4000 characters, nonblank) and the
+generation budget (1-512 tokens). HTTP responses include a UUID request ID.
+WebSocket events are ordered as `start`, zero or more `token` events, and
+`done`. An `error` event replaces `done` on failure. Token events represent
+new text chunks and need not correspond to exactly one model token.
+
+HTTP errors: 422 invalid request, 503 backend missing, 504 cooperative
+timeout (30 seconds), 502 backend failure. WebSocket close codes: 1008 invalid
+request, 1013 backend missing, 1011 failure/timeout, 1000 completion.
+No automatic fallback emits demo text on these routes.
+
+### Coordinator adapter
+
+This is a proposed boundary, subject to agreement with Members 1 and 2.
+The coordinator supplies an implementation of the `InferenceBackend`
+protocol in `member7_api/inference_gateway.py`. Its `stream(request)` method
+returns an async generator of strings and receives a `GenerationRequest`
+with request_id, prompt and max_tokens. It should release request-specific
+resources in a finally block.
+
+At application startup, after a real adapter is available, the application
+owner sets `app.state.inference_backend = adapter`. The model lifecycle, tokenization, scheduling,
+batching, actual token limit, cache ownership and cancellation propagation
+remain the coordinator's responsibility. The async generator must support
+cooperative cancellation and close promptly. The API closes it after normal
+completion, failures and observed WebSocket disconnects. Immediate detection
+of every disconnected client while waiting for a chunk is not implemented.
+This local prototype does not establish production readiness, authentication
+or distributed execution. The tests use controlled backends; no LLM inference
+is performed.
+
+Run the API tests from the repository root:
+
+    python -m pytest member7_api/tests -v
+
+Discuss the request ID, token budget, streaming event and error mapping with
+the architecture and communication owners before adopting this contract.

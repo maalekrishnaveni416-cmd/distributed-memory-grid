@@ -191,3 +191,35 @@ and mock streaming tests are complete.
 
 Integration with the distributed inference
 backend is pending.
+
+## Local worker communication prototype
+
+The optional `POST /worker/submit` endpoint sends a task through
+multiprocessing queues to Member 2's existing `communication.worker.worker_process`.
+It returns the worker's acknowledgement with `status: "worker_demo"`.
+The original HTTP generation and WebSocket routes retain their mock behaviour.
+
+For local development only. A fresh spawned worker handles each accepted task,
+with one active task per API server process. Each task uses separate queues.
+A worker that does not respond within 10 seconds triggers HTTP 504.
+Missing communication code or a busy server returns HTTP 503.
+A process failure or invalid result returns HTTP 502.
+Blank or over-4000-character tasks return HTTP 422.
+The current worker prints the task and returns a fixed acknowledgement.
+Use synthetic prompts. There is no networked master, authentication, model
+generation, KV-cache integration or real token streaming in this prototype.
+
+Unit tests for the API contract do not need the communication branch.
+To test the actual worker, use a separate Git worktree for the reviewed
+communication commit `08f3aeb760a11290092b029ea36948d17a9cf36f` and set
+`PYTHONPATH` to its absolute path. Then run from the API repository root:
+
+    .\.venv\Scripts\python.exe -B -m unittest member7_api.worker_probe -v
+
+The probe checks API-to-worker round trips, shutdown, timeout cleanup and
+recovery. The adapter uses the worker function directly because the current
+master script runs a fixed demo under its script entry point and does not
+expose an importable request-submission function.
+
+The shared master interface still needs request IDs, a result/error contract,
+and a generation/streaming interface agreed with Members 1 and 2.

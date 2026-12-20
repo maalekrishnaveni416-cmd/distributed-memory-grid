@@ -1,7 +1,14 @@
+import pytest
 import torch
 
 from tensor_parallelism.day1.basic_tensors import basic_operations, create_1d_tensor, create_2d_tensor, create_3d_tensor, tensor_details
-from tensor_parallelism.day2.tensor_splitting import no_data_lost, split_1d_tensor, split_2d_by_columns, split_2d_by_rows
+from tensor_parallelism.day2.tensor_splitting import (
+    no_data_lost,
+    split_1d_by_chunk_size,
+    split_1d_tensor,
+    split_2d_by_columns,
+    split_2d_by_rows,
+)
 from tensor_parallelism.day3.tensor_distribution import distribute_tensor, reconstruct_tensor
 
 
@@ -25,6 +32,33 @@ def test_1d_split_keeps_all_values():
     pieces = split_1d_tensor(original, parts=3)
     assert [piece.numel() for piece in pieces] == [3, 3, 2]
     assert no_data_lost(original, pieces, dim=0)
+
+
+def test_1d_split_with_torch_split_uses_chunk_size():
+    original = torch.arange(1, 9)
+    pieces = split_1d_by_chunk_size(original, chunk_size=3)
+    assert [piece.tolist() for piece in pieces] == [[1, 2, 3], [4, 5, 6], [7, 8]]
+    assert no_data_lost(original, pieces, dim=0)
+
+
+def test_2d_splits_have_expected_shapes_and_preserve_values():
+    original = torch.arange(1, 13).reshape(3, 4)
+    row_pieces = split_2d_by_rows(original, parts=2)
+    column_pieces = split_2d_by_columns(original, parts=2)
+
+    assert [tuple(piece.shape) for piece in row_pieces] == [(2, 4), (1, 4)]
+    assert [tuple(piece.shape) for piece in column_pieces] == [(3, 2), (3, 2)]
+    assert no_data_lost(original, row_pieces, dim=0)
+    assert no_data_lost(original, column_pieces, dim=1)
+
+
+def test_split_rejects_invalid_dimensions_and_sizes():
+    with pytest.raises(ValueError, match="1D"):
+        split_1d_tensor(torch.ones(2, 2))
+    with pytest.raises(ValueError, match="at least 1"):
+        split_1d_tensor(torch.ones(2), parts=0)
+    with pytest.raises(ValueError, match="chunk_size"):
+        split_1d_by_chunk_size(torch.ones(2), chunk_size=0)
 
 
 def test_2d_row_and_column_splits_keep_all_values():

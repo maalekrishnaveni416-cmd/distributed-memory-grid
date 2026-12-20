@@ -18,8 +18,9 @@ not use networking, GPUs, or real distributed inference.
 
 - `day1/basic_tensors.py` creates 1D, 2D, and 3D tensors and shows shapes,
   dimensions, data types, and basic operations.
-- `day2/tensor_splitting.py` splits 1D tensors and 2D tensors by rows or
-  columns, then checks that no values were lost.
+- `day2/tensor_splitting.py` teaches `torch.chunk()` and `torch.split()`. It
+  splits 1D tensors and 2D tensors by rows or columns, then checks that no
+  values were lost.
 - `day3/tensor_distribution.py` simulates a master assigning row chunks to CPU
   workers and reconstructing the original tensor.
 - `tests/test_tensor_parallelism.py` tests tensor creation, operations,
@@ -65,3 +66,18 @@ Day 3 ends with:
 ```text
 Matches original: True
 ```
+
+## Day 2: tensor splitting
+
+Splitting means dividing one tensor into smaller tensors so separate workers
+could process the pieces. The original values stay in order:
+
+- `torch.chunk(tensor, parts, dim)` asks for a number of pieces. If the size
+  is not divisible, the pieces can have different lengths.
+- `torch.split(tensor, chunk_size, dim)` asks for the maximum size of each
+  piece. The last piece can be smaller.
+- `dim=0` splits a 2D tensor by rows. `dim=1` splits it by columns.
+
+The Day 2 program reconstructs every example with `torch.cat()` and prints
+`No data lost: True`. The tests also check exact chunk contents, expected
+shapes, invalid input, and reconstruction of both row and column splits.

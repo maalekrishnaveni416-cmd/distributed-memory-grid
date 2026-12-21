@@ -94,6 +94,15 @@ class SafeTensorLoader:
             except Exception as exc:
                 raise CheckpointError(f'Cannot read tensor {name!r} from {path}: {exc}') from exc
 
+    def tensor_shape(self, name: str) -> tuple[int, ...]:
+        """Return the shape without materializing the tensor."""
+        try:
+            path = self._weight_map[name]
+        except KeyError:
+            raise KeyError(f'Tensor not found in checkpoint: {name}') from None
+        with safe_open(str(path), framework='pt', device='cpu') as handle:
+            return tuple(handle.get_slice(name).get_shape())
+
     def get_slice(self, name: str, selection):
         """Read only a tensor slice, e.g. ``loader.get_slice(name, (slice(0, 4),))``."""
         try:

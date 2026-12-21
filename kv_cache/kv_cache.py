@@ -46,6 +46,15 @@ class KVCache:
         async with self._lock:
             return self._store.pop(request_id, None) is not None
 
+    async def delete_request(self, request_id, num_layers):
+        """Remove all layers of a finished request. Returns how many were removed."""
+        async with self._lock:
+            removed = 0
+            for layer in range(num_layers):
+                if self._store.pop((request_id, layer), None) is not None:
+                    removed += 1
+            return removed 
+           
     def stats(self):
         """Report how many requests and tokens are cached."""
         tokens = sum(len(e["keys"]) for e in self._store.values())

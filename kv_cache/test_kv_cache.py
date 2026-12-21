@@ -64,3 +64,12 @@ def test_get_tensors_shape():
         assert keys.shape == (3, 12, 64)
         assert values.shape == (3, 12, 64)
     run(scenario())
+
+def test_delete_request_removes_all_layers():
+    async def scenario():
+        cache = KVCache()
+        for layer in range(3):
+            await cache.append(("r1", layer), [1], [1])
+        assert await cache.delete_request("r1", 3) == 3
+        assert cache.stats()["used_tokens"] == 0
+    run(scenario())

@@ -1,5 +1,26 @@
-.vendor/
+
+# Python virtual environments
+.venv/
+venv/
+
+# Python cache files
 __pycache__/
-.pytest_cache/
 *.py[cod]
+
+# Pytest cache
+.pytest_cache/
+
+# Environment variables and secrets
+.env
+.env.*
+
+# Editor and OS files
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Vendor dependencies
+.vendor/
+
+# Model weight files
 *.safetensors

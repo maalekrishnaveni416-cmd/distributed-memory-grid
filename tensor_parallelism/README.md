@@ -22,7 +22,8 @@ not use networking, GPUs, or real distributed inference.
   splits 1D tensors and 2D tensors by rows or columns, then checks that no
   values were lost.
 - `day3/tensor_distribution.py` simulates a master assigning row chunks to CPU
-  workers and reconstructing the original tensor.
+  workers, checks that all values were assigned once, and reconstructs the
+  original tensor.
 - `tests/test_tensor_parallelism.py` tests tensor creation, operations,
   splitting, and reconstruction.
 
@@ -47,7 +48,7 @@ PyTorch 2.16.0 provides a Windows CPython 3.14 wheel for this environment.
 ## Run tests
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest tensor_parallelism\tests -q
+.\.venv\Scripts\python.exe -m pytest tensor_parallelism/tests/ -v
 ```
 
 ## Expected output examples
@@ -81,3 +82,46 @@ could process the pieces. The original values stay in order:
 The Day 2 program reconstructs every example with `torch.cat()` and prints
 `No data lost: True`. The tests also check exact chunk contents, expected
 shapes, invalid input, and reconstruction of both row and column splits.
+
+## Day 3: tensor distribution
+
+Tensor distribution means dividing a tensor into smaller chunks and assigning
+each chunk to a worker. In this beginner example, a **simulated worker** is
+just a name such as `worker_1` in a Python dictionary. It represents where a
+real worker could process its chunk; no networking or multiple computers are
+used.
+
+The program creates a 6-by-2 tensor and uses `torch.tensor_split(..., 3,
+dim=0)` to divide it by rows. Worker 1 receives the first two rows, Worker 2
+receives the next two rows, and Worker 3 receives the final two rows. Each
+worker's shape and values are printed. The chunks are then sorted by worker
+number and joined with `torch.cat(..., dim=0)`.
+
+Before reporting success, the program checks that the total number of assigned
+elements equals the original number and that the reconstructed tensor is equal
+to the original. This detects lost, extra, or incorrectly ordered data. Invalid
+worker counts, scalar tensors, and empty tensors are rejected with a clear
+error.
+
+Run Day 3 from the project root:
+
+```powershell
+.\.venv\Scripts\python.exe tensor_parallelism\day3\tensor_distribution.py
+```
+
+Expected final lines:
+
+```text
+All elements assigned exactly once: True
+No data lost or duplicated: True
+Matches original: True
+```
+
+## Current limitations
+
+- Every example runs on the CPU in one Python process.
+- `worker_1`, `worker_2`, and `worker_3` are dictionary names only; they are
+  simulated workers, not real machines, processes, or network connections.
+- The program distributes row chunks only (`dim=0`). It does not yet perform
+  real parallel computation, GPU execution, fault recovery, or communication
+  between machines.

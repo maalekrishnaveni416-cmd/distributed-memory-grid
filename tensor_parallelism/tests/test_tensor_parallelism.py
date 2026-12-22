@@ -9,7 +9,11 @@ from tensor_parallelism.day2.tensor_splitting import (
     split_2d_by_columns,
     split_2d_by_rows,
 )
-from tensor_parallelism.day3.tensor_distribution import distribute_tensor, reconstruct_tensor
+from tensor_parallelism.day3.tensor_distribution import (
+    distribute_tensor,
+    distribution_is_valid,
+    reconstruct_tensor,
+)
 
 
 def test_tensor_creation_and_details():
@@ -72,10 +76,36 @@ def test_distribution_and_reconstruction():
     assignments = distribute_tensor(original, workers=3)
     assert list(assignments) == ["worker_1", "worker_2", "worker_3"]
     assert all(chunk.shape == (2, 3) for chunk in assignments.values())
+    assert [chunk.tolist() for chunk in assignments.values()] == [
+        [[0, 1, 2], [3, 4, 5]],
+        [[6, 7, 8], [9, 10, 11]],
+        [[12, 13, 14], [15, 16, 17]],
+    ]
+    assert distribution_is_valid(original, assignments)
     assert torch.equal(reconstruct_tensor(assignments), original)
 
 
 def test_distribution_can_handle_more_workers_than_rows():
     original = torch.arange(6).reshape(2, 3)
     assignments = distribute_tensor(original, workers=4)
+    assert len(assignments) == 4
+    assert sum(chunk.numel() for chunk in assignments.values()) == original.numel()
+    assert distribution_is_valid(original, assignments)
     assert torch.equal(reconstruct_tensor(assignments), original)
+
+
+def test_distribution_rejects_invalid_workers_and_empty_input():
+    original = torch.arange(6).reshape(2, 3)
+    with pytest.raises(ValueError, match="at least 1"):
+        distribute_tensor(original, workers=0)
+    with pytest.raises(ValueError, match="at least 1"):
+        distribute_tensor(original, workers=True)
+    with pytest.raises(ValueError, match="must not be empty"):
+        distribute_tensor(torch.empty(0, 3), workers=3)
+    with pytest.raises(ValueError, match="at least one dimension"):
+        distribute_tensor(torch.tensor(1), workers=3)
+
+
+def test_reconstruction_rejects_empty_assignments():
+    with pytest.raises(ValueError, match="must not be empty"):
+        reconstruct_tensor({})

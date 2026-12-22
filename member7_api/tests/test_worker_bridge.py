@@ -10,6 +10,7 @@ from member7_api.worker_bridge import (
     WorkerFailure,
     WorkerTimeout,
     WorkerUnavailable,
+    normalize_worker_result,
 )
 
 
@@ -53,3 +54,32 @@ class WorkerEndpointTests(unittest.TestCase):
     def test_failure(self):
         with patch("member7_api.main.submit_worker_task", side_effect=WorkerFailure()):
             self.assertEqual(self.client.post("/worker/submit", json={"prompt": "demo"}).status_code, 502)
+
+class WorkerResultTests(unittest.TestCase):
+    def test_legacy_string_reply(self):
+        self.assertEqual(normalize_worker_result("Task completed successfully", "demo"),
+                         "Task completed successfully")
+
+    def test_structured_success(self):
+        self.assertEqual(normalize_worker_result(
+            {"task": "demo", "status": "Success", "result": "Task completed successfully"},
+            "demo",
+        ), "Task completed successfully")
+
+    def test_structured_failure(self):
+        with self.assertRaisesRegex(WorkerFailure, "Worker reported task failure"):
+            normalize_worker_result(
+                {"task": "demo", "status": "Failed", "result": "private worker detail"},
+                "demo",
+            )
+
+    def test_rejects_invalid_or_mismatched_reply(self):
+        for reply in (
+            None, 42, {},
+            {"task": "other", "status": "Success", "result": "ok"},
+            {"task": "demo", "status": "Unknown", "result": "ok"},
+            {"task": "demo", "status": "Success", "result": 42},
+        ):
+            with self.subTest(reply=reply):
+                with self.assertRaises(WorkerFailure):
+                    normalize_worker_result(reply, "demo")

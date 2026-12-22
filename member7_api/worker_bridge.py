@@ -36,6 +36,23 @@ def _load_worker():
     return worker_process
 
 
+def normalize_worker_result(result: object, prompt: str) -> str:
+    """Accept the merged worker's string and the pending structured result.
+
+    The structured protocol must correlate the task, explicitly report success,
+    and contain a text result. Failed or invalid replies become API errors.
+    """
+    if isinstance(result, str):
+        return result
+    if isinstance(result, dict) and result.get("task") == prompt:
+        status = result.get("status")
+        if status == "Failed":
+            raise WorkerFailure("Worker reported task failure")
+        if status == "Success" and isinstance(result.get("result"), str):
+            return result["result"]
+    raise WorkerFailure("Worker returned an invalid or mismatched result")
+
+
 def submit_worker_task(prompt: str, timeout: float = 10.0) -> str:
     """Return the current worker's acknowledgement through a private queue."""
     if not _slot.acquire(blocking=False):
@@ -59,9 +76,9 @@ def submit_worker_task(prompt: str, timeout: float = 10.0) -> str:
                     raise WorkerFailure("Worker exited unexpectedly") from exc
                 raise WorkerTimeout("Worker did not respond in time") from exc
             worker.join(timeout=2)
-            if worker.exitcode != 0 or not isinstance(result, str):
-                raise WorkerFailure("Worker returned an invalid result or failed to stop")
-            return result
+            if worker.exitcode != 0:
+                raise WorkerFailure("Worker failed to stop cleanly")
+            return normalize_worker_result(result, prompt)
         except (OSError, RuntimeError) as exc:
             if isinstance(exc, (WorkerTimeout, WorkerFailure)):
                 raise

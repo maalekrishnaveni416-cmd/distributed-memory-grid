@@ -38,6 +38,7 @@ Model (LLM) inference using multiple computing nodes.
 
 ## Installation
 
+Use Python 3.11 or newer for the coordinator timeout support.
 Run from the repository root:
 
     py -m venv .venv
@@ -75,33 +76,28 @@ stops. The cache check starts two requests with different synthetic values
 and verifies that deleting one leaves the other intact. Neither check runs
 model inference or connects FastAPI to the worker.
 
-When the repository contains both `communication/worker.py` and
-`kv_cache/kv_cache.py`, run this from the repository root in PowerShell.
+The communication module is now in `main`. If the KV cache is present in the
+same checkout, run both checks directly:
 
-    .\.venv\Scripts\python.exe -m member7_api.team_checks
+    python -B -m member7_api.team_checks
 
-If those files are still on separate branches, the following optional commands
-use temporary Git worktrees for the two reviewed commits. The feature branch
-stays checked out. Run this from the repository root after fetching the two
-branches. If a checkout fails, check the commit with the teammate.
+If the KV-cache PR is still open, use a separate worktree of the reviewed
+cache commit. Run the following from the repository root with the project
+virtual environment activated and NumPy installed:
 
 ```powershell
 git fetch origin
-$workerDir = Join-Path $env:TEMP ("grid-worker-" + [guid]::NewGuid())
 $cacheDir = Join-Path $env:TEMP ("grid-cache-" + [guid]::NewGuid())
 $previousPath = $env:PYTHONPATH
 try {
-    git worktree add --detach $workerDir 08f3aeb760a11290092b029ea36948d17a9cf36f
-    if ($LASTEXITCODE -ne 0) { throw "Worker checkout failed" }
-    git worktree add --detach $cacheDir 5ee68befc54e760a0fd9f5aae644ac923ffc38d7
+    git worktree add --detach $cacheDir 6db1e3447b5c46ced1b2de19655e356ecb1e1620
     if ($LASTEXITCODE -ne 0) { throw "Cache checkout failed" }
-    $env:PYTHONPATH = "$workerDir;$cacheDir"
-    .\.venv\Scripts\python.exe -B -m member7_api.team_checks
+    $env:PYTHONPATH = $cacheDir
+    python -B -m member7_api.team_checks
     if ($LASTEXITCODE -ne 0) { throw "Team checks failed" }
 } finally {
     $env:PYTHONPATH = $previousPath
     if (Test-Path "$cacheDir\.git") { git worktree remove $cacheDir }
-    if (Test-Path "$workerDir\.git") { git worktree remove $workerDir }
 }
 ```
 
@@ -176,11 +172,10 @@ integrated when the inference engine is ready.
 
 ### Pending
 
-- Master-Worker communication integration
+- Shared inference coordinator integration
 - Actual LLM inference integration
 - Streaming real model-generated tokens
-- Integration testing
-- Concurrent request testing
+- End-to-end inference integration and concurrency testing with real model execution
 - Load and performance testing
 - Final documentation
 
@@ -205,19 +200,23 @@ A worker that does not respond within 10 seconds triggers HTTP 504.
 Missing communication code or a busy server returns HTTP 503.
 A process failure or invalid result returns HTTP 502.
 Blank or over-4000-character tasks return HTTP 422.
-The current worker prints the task and returns a fixed acknowledgement.
+The merged worker prints the task and returns a fixed acknowledgement.
+The adapter also accepts the structured `task/status/result` reply proposed
+in PR #5, checking task correlation and explicit success before returning text.
+A reported failure becomes HTTP 502 without exposing the worker error text.
 Use synthetic prompts. There is no networked master, authentication, model
 generation, KV-cache integration or real token streaming in this prototype.
 
-Unit tests for the API contract do not need the communication branch.
-To test the actual worker, use a separate Git worktree for the reviewed
-communication commit `08f3aeb760a11290092b029ea36948d17a9cf36f` and set
-`PYTHONPATH` to its absolute path. Then run from the API repository root:
+Run the actual worker probe directly from the repository root, now that
+the communication module is merged into main:
 
-    .\.venv\Scripts\python.exe -B -m unittest member7_api.worker_probe -v
+    python -B -m unittest member7_api.worker_probe -v
 
-The probe checks API-to-worker round trips, shutdown, timeout cleanup and
-recovery. The adapter uses the worker function directly because the current
+Use the project's activated virtual environment. No separate worker worktree
+or PYTHONPATH override is needed.
+
+The probe checks API-to-worker round trips, shutdown, timeout cleanup,
+structured failure reporting and recovery. The adapter uses the worker function directly because the current
 master script runs a fixed demo under its script entry point and does not
 expose an importable request-submission function.
 

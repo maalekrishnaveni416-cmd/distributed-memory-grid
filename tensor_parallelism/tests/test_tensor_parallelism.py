@@ -109,3 +109,17 @@ def test_distribution_rejects_invalid_workers_and_empty_input():
 def test_reconstruction_rejects_empty_assignments():
     with pytest.raises(ValueError, match="must not be empty"):
         reconstruct_tensor({})
+
+
+def test_reconstruction_rejects_invalid_worker_names_and_gaps():
+    chunks = {"worker_1": torch.tensor([[1, 2]]), "worker_3": torch.tensor([[3, 4]])}
+    with pytest.raises(ValueError, match="consecutive"):
+        reconstruct_tensor(chunks)
+    with pytest.raises(ValueError, match="format"):
+        reconstruct_tensor({"first_worker": torch.tensor([[1, 2]])})
+    assert not distribution_is_valid(torch.tensor([[1, 2]]), {"worker_2": torch.tensor([[1, 2]])})
+
+
+def test_reconstruction_rejects_non_tensor_assignments():
+    with pytest.raises(TypeError, match="torch.Tensor"):
+        reconstruct_tensor({"worker_1": "not a tensor"})

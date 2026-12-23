@@ -22,8 +22,8 @@ not use networking, GPUs, or real distributed inference.
   splits 1D tensors and 2D tensors by rows or columns, then checks that no
   values were lost.
 - `day3/tensor_distribution.py` simulates a master assigning row chunks to CPU
-  workers, checks that all values were assigned once, and reconstructs the
-  original tensor.
+  workers, validates assignment names, checks that all values were assigned
+  once, and reconstructs the original tensor.
 - `tests/test_tensor_parallelism.py` tests tensor creation, operations,
   splitting, and reconstruction.
 
@@ -103,6 +103,39 @@ to the original. This detects lost, extra, or incorrectly ordered data. Invalid
 worker counts, scalar tensors, and empty tensors are rejected with a clear
 error.
 
+### Day 4: safer reconstruction and integration readiness
+
+Today, Day 3 reconstruction was made safer. `reconstruct_tensor()` now accepts
+only consecutive worker names such as `worker_1`, `worker_2`, and `worker_3`.
+It also checks that every assignment is a PyTorch tensor. These checks give a
+clear error if a worker is missing or an assignment dictionary has the wrong
+contents, rather than reconstructing in an ambiguous order.
+`distribution_is_valid()` returns `False` for an invalid assignment instead of
+raising an error.
+
+The checked-out project contains an existing Member 3 interface:
+
+```python
+from model_loading import SafeTensorLoader
+
+loader = SafeTensorLoader("path/to/checkpoint")
+weight = loader.get_tensor("tensor_name")
+assignments = distribute_tensor(weight, workers=3)
+```
+
+`SafeTensorLoader.get_tensor()` returns a CPU tensor, so it can be passed to
+`distribute_tensor()` directly when a caller chooses a tensor name and worker
+count. The loader owns checkpoint discovery; this module owns splitting and
+reconstruction. No Member 2 callable integration interface is present in this
+checkout. The existing `communication` examples use queues and string tasks,
+so a future adapter needs an agreed task format (worker ID, tensor name, chunk,
+and result) before it can safely send tensors to workers.
+
+Test result on 23 December 2026: all 13 Member 4 tests passed. Day 1, Day 2,
+and Day 3 demonstrations also completed successfully. PyTorch printed a NumPy
+initialization warning because NumPy is not installed in this virtual
+environment. These CPU-only examples do not use NumPy, so no package was added.
+
 Run Day 3 from the project root:
 
 ```powershell
@@ -125,3 +158,6 @@ Matches original: True
 - The program distributes row chunks only (`dim=0`). It does not yet perform
   real parallel computation, GPU execution, fault recovery, or communication
   between machines.
+- The Member 3 example reads a whole named tensor before splitting it. Very
+  large weights may need a slice-based plan before this is suitable for a
+  memory-constrained worker.

@@ -30,11 +30,32 @@ def distribute_tensor(tensor: torch.Tensor, workers: int = 3) -> dict[str, torch
 
 
 def reconstruct_tensor(assignments: dict[str, torch.Tensor]) -> torch.Tensor:
-    """Reassemble worker chunks in worker-number order."""
+    """Reassemble worker chunks in worker-number order.
+
+    Assignment names must be consecutive (``worker_1``, ``worker_2``, and so
+    on). This makes a missing worker visible instead of guessing its position.
+    """
     if not assignments:
         raise ValueError("assignments must not be empty")
-    ordered = sorted(assignments.items(), key=lambda item: int(item[0].split("_")[-1]))
-    return torch.cat([chunk for _, chunk in ordered], dim=0)
+
+    numbered_chunks: list[tuple[int, torch.Tensor]] = []
+    for worker, chunk in assignments.items():
+        if not isinstance(worker, str) or not worker.startswith("worker_"):
+            raise ValueError("worker names must use the format 'worker_<number>'")
+        worker_number_text = worker.removeprefix("worker_")
+        if not worker_number_text.isdecimal() or int(worker_number_text) < 1:
+            raise ValueError("worker numbers must be positive integers")
+        if not isinstance(chunk, torch.Tensor):
+            raise TypeError("each worker assignment must be a torch.Tensor")
+        numbered_chunks.append((int(worker_number_text), chunk))
+
+    numbered_chunks.sort(key=lambda item: item[0])
+    worker_numbers = [number for number, _ in numbered_chunks]
+    expected_numbers = list(range(1, len(numbered_chunks) + 1))
+    if worker_numbers != expected_numbers:
+        raise ValueError("worker numbers must be consecutive starting at 1")
+
+    return torch.cat([chunk for _, chunk in numbered_chunks], dim=0)
 
 
 def distribution_is_valid(
@@ -48,10 +69,17 @@ def distribution_is_valid(
     """
     if not assignments:
         return False
+    if not isinstance(original, torch.Tensor):
+        return False
+    if not all(isinstance(chunk, torch.Tensor) for chunk in assignments.values()):
+        return False
     assigned_elements = sum(chunk.numel() for chunk in assignments.values())
     if assigned_elements != original.numel():
         return False
-    return torch.equal(reconstruct_tensor(assignments), original)
+    try:
+        return torch.equal(reconstruct_tensor(assignments), original)
+    except (TypeError, ValueError, RuntimeError):
+        return False
 
 
 def main() -> None:

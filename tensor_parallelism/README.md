@@ -150,13 +150,51 @@ No data lost or duplicated: True
 Matches original: True
 ```
 
+### Day 5: distribution along any dimension
+
+Day 3 originally split only by rows (`dim=0`). The same interface can now
+split any non-scalar tensor dimension. This matters for a matrix weight: rows
+and columns are different directions, and the correct one depends on the
+operation that will later consume the chunks.
+
+```python
+import torch
+from tensor_parallelism.day3.tensor_distribution import (
+    distribute_tensor,
+    reconstruct_tensor,
+    distribution_is_valid,
+)
+
+weight = torch.arange(15).reshape(3, 5)
+assignments = distribute_tensor(weight, workers=3, dim=1)
+
+# Worker chunk shapes are (3, 2), (3, 2), and (3, 1).
+reconstructed = reconstruct_tensor(assignments, dim=1)
+assert distribution_is_valid(weight, assignments, dim=1)
+assert torch.equal(reconstructed, weight)
+```
+
+`dim=0` remains the default, so existing row-distribution code behaves the
+same. Negative dimensions are supported using normal PyTorch rules: `dim=-1`
+means the last dimension. Invalid dimensions and boolean dimensions are
+rejected with clear errors. The Day 5 tests cover uneven column splits, 3D
+last-dimension splits, and invalid dimensions.
+
+#### Day 5 verification result
+
+The Day 5 Python files passed `py_compile` and `git diff --check`. The complete
+16-test Member 4 pytest suite passed in Google Colab on 24 December 2026 in
+1.84 seconds. The local Windows environment cannot load PyTorch because an
+Application Control policy blocks its `torch._C` DLL, so Colab is the recorded
+test environment for this Day 5 change.
+
 ## Current limitations
 
 - Every example runs on the CPU in one Python process.
 - `worker_1`, `worker_2`, and `worker_3` are dictionary names only; they are
   simulated workers, not real machines, processes, or network connections.
-- The program distributes row chunks only (`dim=0`). It does not yet perform
-  real parallel computation, GPU execution, fault recovery, or communication
+- This module splits and reconstructs tensors but does not yet perform real
+  parallel computation, GPU execution, fault recovery, or communication
   between machines.
 - The Member 3 example reads a whole named tensor before splitting it. Very
   large weights may need a slice-based plan before this is suitable for a

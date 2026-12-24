@@ -94,6 +94,24 @@ def test_distribution_can_handle_more_workers_than_rows():
     assert torch.equal(reconstruct_tensor(assignments), original)
 
 
+def test_distribution_by_columns_preserves_an_uneven_2d_tensor():
+    original = torch.arange(15).reshape(3, 5)
+    assignments = distribute_tensor(original, workers=3, dim=1)
+
+    assert [tuple(chunk.shape) for chunk in assignments.values()] == [(3, 2), (3, 2), (3, 1)]
+    assert distribution_is_valid(original, assignments, dim=1)
+    assert torch.equal(reconstruct_tensor(assignments, dim=1), original)
+
+
+def test_distribution_supports_negative_dimensions_for_3d_tensors():
+    original = torch.arange(24).reshape(2, 3, 4)
+    assignments = distribute_tensor(original, workers=3, dim=-1)
+
+    assert [tuple(chunk.shape) for chunk in assignments.values()] == [(2, 3, 2), (2, 3, 1), (2, 3, 1)]
+    assert distribution_is_valid(original, assignments, dim=-1)
+    assert torch.equal(reconstruct_tensor(assignments, dim=-1), original)
+
+
 def test_distribution_rejects_invalid_workers_and_empty_input():
     original = torch.arange(6).reshape(2, 3)
     with pytest.raises(ValueError, match="at least 1"):
@@ -104,6 +122,18 @@ def test_distribution_rejects_invalid_workers_and_empty_input():
         distribute_tensor(torch.empty(0, 3), workers=3)
     with pytest.raises(ValueError, match="at least one dimension"):
         distribute_tensor(torch.tensor(1), workers=3)
+
+
+def test_distribution_and_reconstruction_reject_invalid_dimensions():
+    original = torch.arange(6).reshape(2, 3)
+    with pytest.raises(ValueError, match="dim must be an integer"):
+        distribute_tensor(original, dim=True)
+    with pytest.raises(ValueError, match="between -2 and 1"):
+        distribute_tensor(original, dim=2)
+    assignments = distribute_tensor(original)
+    with pytest.raises(ValueError, match="between -2 and 1"):
+        reconstruct_tensor(assignments, dim=-3)
+    assert not distribution_is_valid(original, assignments, dim=2)
 
 
 def test_reconstruction_rejects_empty_assignments():

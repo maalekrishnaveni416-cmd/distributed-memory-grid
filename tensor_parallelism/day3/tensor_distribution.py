@@ -8,13 +8,33 @@ without networking, CUDA, or distributed-inference infrastructure.
 import torch
 
 
-def distribute_tensor(tensor: torch.Tensor, workers: int = 3) -> dict[str, torch.Tensor]:
-    """Divide a tensor by rows and assign each chunk to a named worker.
+def _validate_dimension(tensor: torch.Tensor, dim: int) -> int:
+    """Validate ``dim`` and return its non-negative equivalent.
+
+    PyTorch allows negative dimensions, such as ``-1`` for the last dimension.
+    Normalising one here makes distribution and reconstruction use the same
+    clear rules.
+    """
+    if not isinstance(dim, int) or isinstance(dim, bool):
+        raise ValueError("dim must be an integer")
+    if not -tensor.dim() <= dim < tensor.dim():
+        raise ValueError(
+            f"dim must be between {-tensor.dim()} and {tensor.dim() - 1} "
+            f"for a {tensor.dim()}D tensor"
+        )
+    return dim % tensor.dim()
+
+
+def distribute_tensor(
+    tensor: torch.Tensor, workers: int = 3, dim: int = 0
+) -> dict[str, torch.Tensor]:
+    """Split a tensor along ``dim`` and assign each chunk to a named worker.
 
     ``torch.tensor_split`` always returns exactly ``workers`` chunks, so every
     simulated worker receives one assignment even when there are more workers
-    than rows. Empty tensors are rejected because there is no useful data to
-    distribute.
+    than values along the selected dimension. Empty tensors are rejected
+    because there is no useful data to distribute. ``dim=0`` keeps the Day 3
+    row-based behavior; use ``dim=1`` to distribute a matrix by columns.
     """
     if not isinstance(workers, int) or isinstance(workers, bool) or workers < 1:
         raise ValueError("workers must be at least 1")
@@ -25,12 +45,13 @@ def distribute_tensor(tensor: torch.Tensor, workers: int = 3) -> dict[str, torch
     if tensor.numel() == 0:
         raise ValueError("tensor must not be empty")
 
-    chunks = torch.tensor_split(tensor, workers, dim=0)
+    dim = _validate_dimension(tensor, dim)
+    chunks = torch.tensor_split(tensor, workers, dim=dim)
     return {f"worker_{index}": chunk for index, chunk in enumerate(chunks, start=1)}
 
 
-def reconstruct_tensor(assignments: dict[str, torch.Tensor]) -> torch.Tensor:
-    """Reassemble worker chunks in worker-number order.
+def reconstruct_tensor(assignments: dict[str, torch.Tensor], dim: int = 0) -> torch.Tensor:
+    """Reassemble worker chunks in worker-number order along ``dim``.
 
     Assignment names must be consecutive (``worker_1``, ``worker_2``, and so
     on). This makes a missing worker visible instead of guessing its position.
@@ -55,11 +76,12 @@ def reconstruct_tensor(assignments: dict[str, torch.Tensor]) -> torch.Tensor:
     if worker_numbers != expected_numbers:
         raise ValueError("worker numbers must be consecutive starting at 1")
 
-    return torch.cat([chunk for _, chunk in numbered_chunks], dim=0)
+    dim = _validate_dimension(numbered_chunks[0][1], dim)
+    return torch.cat([chunk for _, chunk in numbered_chunks], dim=dim)
 
 
 def distribution_is_valid(
-    original: torch.Tensor, assignments: dict[str, torch.Tensor]
+    original: torch.Tensor, assignments: dict[str, torch.Tensor], dim: int = 0
 ) -> bool:
     """Return whether assignments preserve every original tensor element.
 
@@ -73,11 +95,15 @@ def distribution_is_valid(
         return False
     if not all(isinstance(chunk, torch.Tensor) for chunk in assignments.values()):
         return False
+    try:
+        _validate_dimension(original, dim)
+    except ValueError:
+        return False
     assigned_elements = sum(chunk.numel() for chunk in assignments.values())
     if assigned_elements != original.numel():
         return False
     try:
-        return torch.equal(reconstruct_tensor(assignments), original)
+        return torch.equal(reconstruct_tensor(assignments, dim=dim), original)
     except (TypeError, ValueError, RuntimeError):
         return False
 

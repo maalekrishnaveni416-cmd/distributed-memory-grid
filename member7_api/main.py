@@ -1,6 +1,15 @@
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field, field_validator
+
+from member7_api.inference_gateway import router as inference_router
+from member7_api.worker_bridge import (
+    WorkerBusy,
+    WorkerFailure,
+    WorkerTimeout,
+    WorkerUnavailable,
+    submit_worker_task,
+)
 
 
 # Initialize FastAPI application
@@ -9,6 +18,11 @@ app = FastAPI(
     description="API Gateway for Distributed LLM Inference",
     version="0.2.0"
 )
+
+
+# Optional coordinator interface. Disabled until a backend is supplied.
+app.state.inference_backend = None
+app.include_router(inference_router)
 
 
 # Request model
@@ -57,6 +71,34 @@ async def generate(request: PromptRequest):
         "prompt": request.prompt,
         "generated_text": "Mock response: LLM integration pending.",
         "status": "mock"
+    }
+
+
+class WorkerTaskRequest(PromptRequest):
+    @field_validator("prompt")
+    @classmethod
+    def limit_task_length(cls, value: str) -> str:
+        if len(value) > 4000:
+            raise ValueError("Prompt must be at most 4000 characters")
+        return value
+
+
+@app.post("/worker/submit", tags=["Local communication prototype"])
+def submit_task(request: WorkerTaskRequest):
+    """Send a task to the current local worker and return its acknowledgement."""
+    try:
+        result = submit_worker_task(request.prompt)
+    except (WorkerBusy, WorkerUnavailable) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except WorkerTimeout as exc:
+        raise HTTPException(status_code=504, detail=str(exc)) from exc
+    except WorkerFailure as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    return {
+        "prompt": request.prompt,
+        "worker_result": result,
+        "status": "worker_demo",
     }
 
 

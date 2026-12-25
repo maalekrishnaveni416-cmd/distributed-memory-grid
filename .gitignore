@@ -24,3 +24,4 @@ Thumbs.db
 
 # Model weight files
 *.safetensors
+.venv/

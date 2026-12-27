@@ -47,7 +47,35 @@ asyncio.run(main())
   restarting or restoring that request.
 - Two-element keys are interpreted as `(request_id, layer)`. The token limit
   counts cached entries across all layers, not distinct sequence positions.
-- The coordinator integration and recovery policy are not yet implemented.
+- Worker and scheduler integration are not yet implemented.
+
+## Coordinator eviction handling
+
+`CacheCoordinator` provides request-scoped access to a shared cache. When one
+request evicts another, the victim's `wait_evicted()` completes and later
+cache operations raise `CacheEvictedError`. The policy is to stop the victim;
+it does not automatically restart generation or restore model state. Leaving
+the request context releases its cached layers and eviction marker, including
+when the task is cancelled. A request ID can then be used for a fresh request.
+
+```python
+from kv_cache import KVCache
+from kv_cache.coordinator import CacheCoordinator
+
+coordinator = CacheCoordinator(KVCache(max_tokens=1000))
+
+async def run_request(request_id):
+    async with coordinator.request(request_id) as cache:
+        await cache.append([1.0], [2.0], layer=0)
+        return await cache.get(layer=0)
+```
+
+The inference scheduler must use the same coordinator for all cache access,
+monitor `wait_evicted()` while generation is running, and stop and report the
+victim as failed before emitting further tokens. Cache handles alone cannot
+interrupt a worker or retract text already streamed to a client. The current
+project has no inference scheduler or real model-generation backend, so this
+boundary is not yet connected to worker execution or the API.
 
 ## Run tests
 

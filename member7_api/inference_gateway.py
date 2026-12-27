@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 
 
 INFERENCE_TIMEOUT_SECONDS = 30.0
+INITIAL_MESSAGE_TIMEOUT_SECONDS = 30.0
 router = APIRouter(tags=["Coordinator integration"])
 
 
@@ -95,7 +96,13 @@ async def stream_generate(websocket: WebSocket):
     await websocket.accept()
     try:
         try:
-            data = InferenceInput.model_validate_json(await websocket.receive_text())
+            async with asyncio.timeout(INITIAL_MESSAGE_TIMEOUT_SECONDS):
+                message = await websocket.receive_text()
+            data = InferenceInput.model_validate_json(message)
+        except TimeoutError:
+            await websocket.send_json({"type": "error", "message": "Initial request timed out"})
+            await websocket.close(code=1008)
+            return
         except ValidationError:
             await websocket.send_json({"type": "error", "message": "Invalid inference request"})
             await websocket.close(code=1008)

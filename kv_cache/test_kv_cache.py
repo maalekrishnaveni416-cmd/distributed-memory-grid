@@ -1,6 +1,6 @@
 import asyncio
 import pytest
-from kv_cache import KVCache
+from kv_cache import CacheEvictedError, KVCache
 
 
 def run(coro):
@@ -39,8 +39,10 @@ def test_lru_eviction():
         await cache.append("old", [1], [1])
         await cache.append("new", [2], [2])
         await cache.get("old")                 # "old" is now recently used
-        await cache.append("third", [3], [3])  # so "new" is evicted
-        assert await cache.get("new") is None
+        evicted = await cache.append("third", [3], [3])
+        assert evicted == ["new"]
+        with pytest.raises(CacheEvictedError):
+            await cache.get("new")
         assert await cache.get("old") is not None
     run(scenario())
 
@@ -73,3 +75,58 @@ def test_delete_request_removes_all_layers():
         assert await cache.delete_request("r1", 3) == 3
         assert cache.stats()["used_tokens"] == 0
     run(scenario())
+
+
+def test_eviction_prevents_silent_restart_until_cleanup():
+    async def scenario():
+        cache = KVCache(max_tokens=2)
+        await cache.append('active', [1], [1])
+        await cache.append('other', [2], [2])
+        assert await cache.append('third', [3], [3]) == ['active']
+        with pytest.raises(CacheEvictedError):
+            await cache.append('active', [4], [4])
+        with pytest.raises(CacheEvictedError):
+            await cache.get_tensors('active')
+        assert await cache.delete('active') is True
+        await cache.append('active', [4], [4])
+        assert await cache.get('active') == ([[4]], [[4]])
+    run(scenario())
+
+
+def test_layer_eviction_is_atomic_and_explicit():
+    async def scenario():
+        cache = KVCache(max_tokens=3)
+        await cache.append(('r1', 0), [1], [1])
+        await cache.append(('r1', 1), [2], [2])
+        await cache.append(('r2', 0), [3], [3])
+        assert await cache.append(('r2', 1), [4], [4]) == ['r1']
+        for layer in (0, 1):
+            with pytest.raises(CacheEvictedError):
+                await cache.get(('r1', layer))
+        assert cache.stats() == {'requests': 2, 'used_tokens': 2}
+        assert await cache.delete_request('r1', 2) == 0
+        await cache.append(('r1', 0), [5], [5])
+        assert await cache.get(('r1', 0)) == ([[5]], [[5]])
+    run(scenario())
+
+
+def test_request_cannot_evict_its_own_other_layers():
+    async def scenario():
+        cache = KVCache(max_tokens=2)
+        await cache.append(('r', 0), [1], [1])
+        await cache.append(('r', 1), [2], [2])
+        with pytest.raises(MemoryError):
+            await cache.append(('r', 1), [3], [3])
+        assert await cache.get(('r', 0)) == ([[1]], [[1]])
+        assert await cache.get(('r', 1)) == ([[2]], [[2]])
+    run(scenario())
+
+
+@pytest.mark.parametrize('capacity', [0, -1, True, 1.5])
+def test_invalid_cache_capacity(capacity):
+    with pytest.raises(ValueError):
+        KVCache(max_tokens=capacity)
+
+
+def test_public_package_exports_cache():
+    assert KVCache.__module__ == 'kv_cache.kv_cache'

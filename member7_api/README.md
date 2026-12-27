@@ -276,3 +276,34 @@ Run the API tests from the repository root:
 
 Discuss the request ID, token budget, streaming event and error mapping with
 the architecture and communication owners before adopting this contract.
+
+## Local LLM Inference
+
+A functional CPU-based inference backend is available using
+Qwen2.5-0.5B-Instruct and Hugging Face Transformers.
+
+### Available capabilities
+
+- Real pretrained language model inference
+- HTTP text generation
+- Incremental WebSocket streaming
+- Background inference execution
+- Automated backend testing
+- Performance benchmarking
+
+### Recorded performance
+
+| Metric | Result |
+|---|---:|
+| Estimated throughput | 13.30 tokens/sec |
+| Average HTTP latency | 4.828 seconds |
+| Average first visible chunk | 111 ms |
+| Concurrent requests completed | 3/3 |
+| Regression tests passed | 78 |
+
+See [Local Inference Documentation](LOCAL_INFERENCE.md)
+for installation, architecture, testing instructions,
+benchmark methodology and current limitations.
+
+The distributed inference coordinator remains a future
+integration milestone.

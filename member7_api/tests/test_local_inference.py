@@ -214,3 +214,46 @@ def test_worker_exit_without_stream_end_fails(backend):
 
     with pytest.raises(RuntimeError, match="without completing"):
         asyncio.run(asyncio.wait_for(collect(backend, make_request()), 1))
+
+
+def test_stream_drains_output_when_worker_finishes_during_empty_check(backend):
+    import queue
+
+    class RaceQueue(queue.Queue):
+        def __init__(self):
+            super().__init__()
+            self.first_check = True
+
+        def get_nowait(self):
+            if self.first_check:
+                self.first_check = False
+                raise queue.Empty
+            return super().get_nowait()
+
+    class FakeStreamer:
+        def __init__(self, *args, **kwargs):
+            self.text_queue = RaceQueue()
+            self.stop_signal = None
+
+        def on_finalized_text(self, text, stream_end=False):
+            self.text_queue.put(text)
+            if stream_end:
+                self.text_queue.put(self.stop_signal)
+
+    class FinishedThread:
+        def __init__(self, target, **kwargs):
+            self.target = target
+
+        def start(self):
+            self.target()
+
+        def is_alive(self):
+            return False
+
+    def generate(**kwargs):
+        kwargs["streamer"].on_finalized_text("done", stream_end=True)
+
+    backend.model.generate.side_effect = generate
+    with patch("member7_api.local_inference.TextIteratorStreamer", FakeStreamer), \
+         patch("member7_api.local_inference.threading.Thread", FinishedThread):
+        assert asyncio.run(collect(backend, make_request())) == ["done"]

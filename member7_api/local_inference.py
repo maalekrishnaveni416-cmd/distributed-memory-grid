@@ -123,11 +123,15 @@ class LocalInferenceBackend:
                         chunk = streamer.text_queue.get_nowait()
                     except Empty:
                         if not worker.is_alive():
-                            if errors:
-                                raise RuntimeError("Local inference failed") from errors[0]
-                            raise RuntimeError("Generation stopped without completing the stream")
-                        await asyncio.sleep(0.01)
-                        continue
+                            try:
+                                chunk = streamer.text_queue.get_nowait()
+                            except Empty:
+                                if errors:
+                                    raise RuntimeError("Local inference failed") from errors[0]
+                                raise RuntimeError("Generation stopped without completing the stream")
+                        else:
+                            await asyncio.sleep(0.01)
+                            continue
 
                     if chunk == streamer.stop_signal:
                         break

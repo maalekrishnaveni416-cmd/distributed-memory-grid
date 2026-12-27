@@ -246,6 +246,8 @@ new text chunks and need not correspond to exactly one model token.
 HTTP errors: 422 invalid request, 503 backend missing, 504 cooperative
 timeout (30 seconds), 502 backend failure. WebSocket close codes: 1008 invalid
 request, 1013 backend missing, 1011 failure/timeout, 1000 completion.
+The connection also closes with code 1008 when the first request does not
+arrive within 30 seconds.
 No automatic fallback emits demo text on these routes.
 
 ### Coordinator adapter

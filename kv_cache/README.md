@@ -10,6 +10,14 @@ so earlier tokens don't need to be recomputed.
 - Stats: `stats()`
 - Async-safe: an `asyncio.Lock` protects the cache
 
+## Installation
+
+From the repository root, install the runtime dependency:
+
+```bash
+python -m pip install -r kv_cache/requirements.txt
+```
+
 ## Usage
 ```python
 import asyncio
@@ -42,3 +50,8 @@ asyncio.run(main())
 - The coordinator integration and recovery policy are not yet implemented.
 
 ## Run tests
+
+```bash
+python -m pip install pytest
+python -m pytest -q kv_cache
+```

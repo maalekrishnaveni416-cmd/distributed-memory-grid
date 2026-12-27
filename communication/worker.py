@@ -10,6 +10,14 @@ def worker_process(task_queue, result_queue):
             break
 
         try:
+            if isinstance(task, dict) and task.get("operation") in ("qwen_attention", "qwen_mlp"):
+                if weights is None:
+                    raise ValueError("weights have not been loaded")
+                from model_loading.qwen_forward import worker_forward
+                result = worker_forward(weights, task)
+                result_queue.put({"task": task, "status": "Success", "result": result})
+                continue
+
             print("Worker received:", task)
 
             if isinstance(task, dict) and task.get("operation") in ("load_partition", "load_replicated", "get_partition"):

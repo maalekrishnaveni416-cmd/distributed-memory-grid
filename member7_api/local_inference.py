@@ -2,6 +2,7 @@
 
 import asyncio
 import threading
+from queue import Empty
 
 import torch
 from transformers import (
@@ -46,11 +47,20 @@ class LocalInferenceBackend:
 
         self.model.eval()
         self.lock = asyncio.Lock()
+        self._cleanup_tasks = set()
 
         print("Local inference backend ready.")
 
+    async def _release_after_generation(self, worker):
+        while worker.is_alive():
+            await asyncio.sleep(0.01)
+        self.lock.release()
+
     async def stream(self, request: GenerationRequest):
-        async with self.lock:
+        await self.lock.acquire()
+        worker = None
+        stop_event = None
+        try:
             messages = [
                 {
                     "role": "system",
@@ -109,11 +119,21 @@ class LocalInferenceBackend:
 
             try:
                 while True:
-                    chunk = await asyncio.to_thread(
-                        next, streamer, None
-                    )
+                    try:
+                        chunk = streamer.text_queue.get_nowait()
+                    except Empty:
+                        if not worker.is_alive():
+                            try:
+                                chunk = streamer.text_queue.get_nowait()
+                            except Empty:
+                                if errors:
+                                    raise RuntimeError("Local inference failed") from errors[0]
+                                raise RuntimeError("Generation stopped without completing the stream")
+                        else:
+                            await asyncio.sleep(0.01)
+                            continue
 
-                    if chunk is None:
+                    if chunk == streamer.stop_signal:
                         break
 
                     if chunk:
@@ -126,4 +146,12 @@ class LocalInferenceBackend:
 
             finally:
                 stop_event.set()
-                await asyncio.to_thread(worker.join)
+        finally:
+            if stop_event is not None:
+                stop_event.set()
+            if worker is not None and worker.is_alive():
+                cleanup = asyncio.create_task(self._release_after_generation(worker))
+                self._cleanup_tasks.add(cleanup)
+                cleanup.add_done_callback(self._cleanup_tasks.discard)
+            else:
+                self.lock.release()

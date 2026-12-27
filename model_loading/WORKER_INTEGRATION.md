@@ -28,7 +28,7 @@ returning tensors is intended for local demonstration and testing.
 
 Ranks start at zero. The split follows `torch.tensor_split` along `dim`,
 including uneven and empty partitions. This matches the local splitting
-behavior in Member 4's open pull request 8. Its worker labels start at one, so
+behavior in Member 4's tensor-parallelism module. Its worker labels start at one, so
 rank zero corresponds to `worker_1`. The caller must choose the correct axis
 and replication strategy for each weight and model architecture. The loader
 reads the selected slice rather than assembling the whole weight first.
@@ -43,8 +43,7 @@ inference. The coordinator must still define model-specific assignments,
 worker lifecycle, and execution. The API worker demonstration sends strings,
 so it does not yet expose these structured loading operations.
 
-Run `python -m pytest -q tests member7_api/tests` to check the integration. The
-Member 4 compatibility test is skipped until `tensor_parallelism` is available
-on Python's import path. To run it before pull request 8 is merged, add a
-checkout of that branch to `PYTHONPATH` and run
-`python -m pytest -q tests/test_member4_compatibility.py` from this checkout.
+Run `python -m pytest -q tests member7_api/tests` to check the integration.
+See `QWEN_WEIGHT_PLAN.md` for validated Qwen assignments and a local
+multiple-worker loading example. Its focused tests run with
+`python -m pytest -q tests/test_qwen_assignment.py`.

@@ -12,7 +12,7 @@ def worker_process(task_queue, result_queue):
         try:
             print("Worker received:", task)
 
-            if isinstance(task, dict) and task.get("operation") in ("load_partition", "get_partition"):
+            if isinstance(task, dict) and task.get("operation") in ("load_partition", "load_replicated", "get_partition"):
                 from model_loading.worker_weights import WorkerWeights
                 if weights is None:
                     weights = WorkerWeights()
@@ -20,6 +20,12 @@ def worker_process(task_queue, result_queue):
                     result = weights.load(
                         task["source"], task["name"], task["rank"], task["workers"],
                         task.get("dim", 0), revision=task.get("revision"),
+                        local_files_only=task.get("local_files_only", False),
+                    )
+                elif task["operation"] == "load_replicated":
+                    result = weights.load_replicated(
+                        task["source"], task["name"], task["rank"], task["workers"],
+                        revision=task.get("revision"),
                         local_files_only=task.get("local_files_only", False),
                     )
                 else:

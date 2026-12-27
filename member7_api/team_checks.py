@@ -9,6 +9,7 @@ class WorkerCheck(unittest.TestCase):
     def test_worker_queue_round_trip(self):
         """Verify the demo task acknowledgement and shutdown, without an LLM."""
         from communication.worker import worker_process
+        from member7_api.worker_bridge import normalize_worker_result
 
         ctx = multiprocessing.get_context("spawn")
         tasks = ctx.Queue()
@@ -18,7 +19,10 @@ class WorkerCheck(unittest.TestCase):
         try:
             tasks.put("Member 7 queue check")
             tasks.put(None)  # Member 2 uses None to stop the worker.
-            self.assertEqual(results.get(timeout=10), "Task completed successfully")
+            self.assertEqual(
+                normalize_worker_result(results.get(timeout=10), "Member 7 queue check"),
+                "Task completed successfully",
+            )
             worker.join(timeout=5)
             self.assertEqual(worker.exitcode, 0, "Worker did not exit cleanly")
         finally:

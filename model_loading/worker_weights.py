@@ -43,3 +43,14 @@ class WorkerWeights:
 
     def get(self, name):
         return self._partitions[name]
+
+    def load_replicated(self, source, name, rank, workers, *, revision=None,
+                        local_files_only=False):
+        if any(type(value) is not int for value in (rank, workers)):
+            raise ValueError('rank and workers must be integers')
+        if workers < 1 or not 0 <= rank < workers:
+            raise ValueError('rank must be between zero and workers - 1')
+        metadata = self.load(source, name, 0, 1, revision=revision,
+                             local_files_only=local_files_only)
+        metadata.update(rank=rank, workers=workers, dim=None, mode='replicated')
+        return metadata

@@ -1,7 +1,7 @@
 
 
 def worker_process(task_queue, result_queue):
-
+    weights = None
     while True:
 
         task = task_queue.get()
@@ -11,6 +11,21 @@ def worker_process(task_queue, result_queue):
 
         try:
             print("Worker received:", task)
+
+            if isinstance(task, dict) and task.get("operation") in ("load_partition", "get_partition"):
+                from model_loading.worker_weights import WorkerWeights
+                if weights is None:
+                    weights = WorkerWeights()
+                if task["operation"] == "load_partition":
+                    result = weights.load(
+                        task["source"], task["name"], task["rank"], task["workers"],
+                        task.get("dim", 0), revision=task.get("revision"),
+                        local_files_only=task.get("local_files_only", False),
+                    )
+                else:
+                    result = weights.get(task["name"])
+                result_queue.put({"task": task, "status": "Success", "result": result})
+                continue
 
             # Simulate task processing
             if task == "Machine Learning":

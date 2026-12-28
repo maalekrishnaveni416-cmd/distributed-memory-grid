@@ -19,6 +19,9 @@ class WebSocketStub:
             await asyncio.Event().wait()
         return self.message
 
+    async def receive(self):
+        await asyncio.Event().wait()
+
     async def send_json(self, data):
         self.events.append(("json", data))
 

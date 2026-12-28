@@ -263,9 +263,11 @@ At application startup, after a real adapter is available, the application
 owner sets `app.state.inference_backend = adapter`. The model lifecycle, tokenization, scheduling,
 batching, actual token limit, cache ownership and cancellation propagation
 remain the coordinator's responsibility. The async generator must support
-cooperative cancellation and close promptly. The API closes it after normal
-completion, failures and observed WebSocket disconnects. Immediate detection
-of every disconnected client while waiting for a chunk is not implemented.
+cooperative cancellation and close promptly. The API monitors ASGI disconnect
+events while streaming and closes the generator on disconnect, completion,
+timeout or failure. Detection depends on the server reporting the disconnect.
+The local model runs in a thread: if it ignores its stopping signal, the model
+lock remains held until the thread exits, and process restart may be required.
 This local prototype does not establish production readiness, authentication
 or distributed execution. The tests use controlled backends; no LLM inference
 is performed.

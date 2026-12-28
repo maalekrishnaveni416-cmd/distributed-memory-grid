@@ -65,6 +65,42 @@ async def _stream(backend: InferenceBackend, request: GenerationRequest):
                 yield chunk
 
 
+async def _send_stream(websocket: WebSocket, backend: InferenceBackend, request: GenerationRequest):
+    async with aclosing(_stream(backend, request)) as chunks:
+        async for chunk in chunks:
+            await websocket.send_json({
+                "type": "token", "request_id": request.request_id, "text": chunk,
+            })
+
+
+async def _wait_for_disconnect(websocket: WebSocket):
+    try:
+        while True:
+            event = await websocket.receive()
+            if event["type"] == "websocket.disconnect":
+                return
+    except WebSocketDisconnect:
+        return
+
+
+async def _stream_until_disconnect(websocket: WebSocket, backend: InferenceBackend,
+                                   request: GenerationRequest):
+    sender = asyncio.create_task(_send_stream(websocket, backend, request))
+    watcher = asyncio.create_task(_wait_for_disconnect(websocket))
+    try:
+        done, _ = await asyncio.wait((sender, watcher), return_when=asyncio.FIRST_COMPLETED)
+        if watcher in done:
+            await watcher
+            return False
+        await sender
+        return True
+    finally:
+        for task in (sender, watcher):
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(sender, watcher, return_exceptions=True)
+
+
 @router.get("/inference/status")
 async def inference_status(request: Request):
     return {"backend_configured": _backend(request.app) is not None}
@@ -118,11 +154,8 @@ async def stream_generate(websocket: WebSocket):
         await websocket.send_json({"type": "start", "request_id": task.request_id})
         try:
             async with asyncio.timeout(INFERENCE_TIMEOUT_SECONDS):
-                async with aclosing(_stream(backend, task)) as chunks:
-                    async for chunk in chunks:
-                        await websocket.send_json({
-                            "type": "token", "request_id": task.request_id, "text": chunk,
-                        })
+                if not await _stream_until_disconnect(websocket, backend, task):
+                    return
         except WebSocketDisconnect:
             return
         except TimeoutError:

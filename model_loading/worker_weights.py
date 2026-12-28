@@ -1,4 +1,8 @@
-"""Worker-side weight partitions compatible with torch.tensor_split."""
+"""Worker-side weight partitions compatible with torch.tensor_split.
+
+Partitions own their storage so retaining many weights does not retain a
+separate checkpoint mapping for every slice.
+"""
 
 from .loader import SafeTensorLoader
 
@@ -35,7 +39,7 @@ class WorkerWeights:
         stop = start + size + int(rank < remainder)
         selection = [slice(None)] * len(shape)
         selection[dim] = slice(start, stop)
-        part = loader.get_slice(name, tuple(selection))
+        part = loader.get_slice(name, tuple(selection)).clone()
         self._partitions[name] = part
         return {'name': name, 'rank': rank, 'workers': workers, 'dim': dim,
                 'start': start, 'stop': stop, 'shape': list(part.shape),

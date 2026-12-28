@@ -39,6 +39,30 @@ def test_invalid_assignment_preserves_existing_partition(checkpoint):
     assert torch.equal(store.get('weight'), original)
 
 
+def test_worker_partition_owns_its_storage(monkeypatch):
+    source_tensor = torch.arange(12, dtype=torch.float32).reshape(3, 4)
+
+    class ViewLoader:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def tensor_shape(self, name):
+            return tuple(source_tensor.shape)
+
+        def get_slice(self, name, selection):
+            return source_tensor[selection]
+
+    monkeypatch.setattr('model_loading.worker_weights.SafeTensorLoader', ViewLoader)
+    store = WorkerWeights()
+    store.load('checkpoint', 'partition', 0, 2)
+    store.load_replicated('checkpoint', 'replica', 0, 2)
+    expected_partition = source_tensor[:2].clone()
+    expected_replica = source_tensor.clone()
+    source_tensor.zero_()
+    assert torch.equal(store.get('partition'), expected_partition)
+    assert torch.equal(store.get('replica'), expected_replica)
+
+
 def test_worker_loads_retains_and_returns_partition(checkpoint):
     path, original = checkpoint
     ctx = multiprocessing.get_context('spawn')

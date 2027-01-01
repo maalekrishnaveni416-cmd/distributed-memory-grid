@@ -1,10 +1,3 @@
-"""A small, backend-agnostic continuous-batching scheduler.
-
-The scheduler advances every active request by one generation step per round.
-When a request finishes, the next queued request is admitted immediately; the
-remaining requests do not have to finish first. A real LLM backend can replace
-``SimulatedTokenBackend`` by implementing ``next_token``.
-
 This is a scheduling reference implementation, not a GPU tensor-batching
 kernel. The backend interface is the integration boundary for a real model.
 """
@@ -18,7 +11,6 @@ from uuid import uuid4
 
 
 class QueueFullError(RuntimeError):
-    """Raised when the waiting request queue has reached its configured limit."""
 
 
 class TokenBackend(Protocol):
@@ -27,7 +19,6 @@ class TokenBackend(Protocol):
 
 
 class SimulatedTokenBackend:
-    """Deterministic backend used for demos/tests; it does not run an LLM."""
 
     def __init__(self, step_delay: float = 0.01):
         if step_delay < 0:
@@ -67,12 +58,6 @@ class _Request:
 
 
 class ContinuousBatchScheduler:
-    """Bounded async queue with dynamic admission into active batch slots.
-
-    ``max_batch_size`` is the maximum number of requests advanced in one
-    scheduling round. ``max_queue_size`` limits requests waiting for a slot.
-    Each call to :meth:`generate` waits for that request's own completion.
-    """
 
     def __init__(
         self,
@@ -200,7 +185,6 @@ class ContinuousBatchScheduler:
         }
 
     async def close(self) -> None:
-        """Stop accepting requests and let already accepted requests finish."""
         self._closed = True
         runner = self._runner
         if runner is not None:
